@@ -1,0 +1,1306 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Tiled Texture Seamlessness Tester</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            studio: {
+              950: '#0d0d0d',
+              900: '#141414',
+              850: '#1a1a1a',
+              800: '#222222',
+              700: '#2e2e2e',
+              600: '#3d3d3d',
+              500: '#525252',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #141414;
+      color: #e5e5e5;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #viewport {
+      touch-action: none;
+      cursor: grab;
+    }
+
+    #viewport:active {
+      cursor: grabbing;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Sleek studio range input */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 9999px;
+      background: #333333;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #e5e5e5;
+      border: 2px solid #1a1a1a;
+      margin-top: -5px;
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #ffffff;
+    }
+
+    input[type="range"]::-moz-range-track {
+      height: 4px;
+      border-radius: 9999px;
+      background: #333333;
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #e5e5e5;
+      border: 2px solid #1a1a1a;
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+
+    .studio-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .studio-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .studio-scroll::-webkit-scrollbar-thumb {
+      background: #333333;
+      border-radius: 9999px;
+    }
+    .studio-scroll::-webkit-scrollbar-thumb:hover {
+      background: #4a4a4a;
+    }
+  </style>
+</head>
+<body class="font-sans antialiased bg-studio-900 text-neutral-200">
+
+  <!-- Main Full-Viewport Container -->
+  <div id="viewport" class="relative w-full h-full overflow-hidden">
+    <!-- WebGL Primary Texture Renderer -->
+    <canvas id="glCanvas" class="absolute inset-0 w-full h-full"></canvas>
+    <!-- 2D Overlay Canvas (Seam Grid + Fallback Renderer if WebGL is unavailable) -->
+    <canvas id="overlayCanvas" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+
+    <!-- Subtle Empty-State Hint Badge (shown only when no image is loaded) -->
+    <div id="emptyHint" class="fixed inset-0 z-10 flex items-center justify-center pointer-events-none p-6">
+      <div class="pointer-events-auto flex flex-col items-center gap-2.5 px-6 py-5 rounded-2xl bg-studio-900/90 backdrop-blur-md border border-studio-700/90 shadow-2xl text-center max-w-xs">
+        <div class="w-10 h-10 rounded-xl bg-studio-800 border border-studio-700 flex items-center justify-center text-neutral-200">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+            <circle cx="8.5" cy="8.5" r="1.5"></circle>
+            <path d="m21 15-5-5L5 21"></path>
+          </svg>
+        </div>
+        <div class="space-y-1">
+          <p class="text-sm font-semibold text-neutral-100">No Texture Loaded</p>
+          <p class="text-xs text-neutral-400 leading-relaxed">
+            Drag &amp; drop an image anywhere, paste with <kbd class="px-1.5 py-0.5 rounded bg-studio-800 border border-studio-700 text-neutral-200 font-mono text-[10px]">Ctrl+V</kbd>, or click below.
+          </p>
+        </div>
+        <button id="btnEmptyLoad" class="mt-1 px-4 py-2 rounded-xl bg-neutral-100 hover:bg-white text-studio-950 text-xs font-semibold transition active:scale-95 shadow-sm">
+          Load Texture
+        </button>
+      </div>
+    </div>
+
+    <!-- Top-Left Floating HUD: Quick Viewport Actions & Info -->
+    <div class="fixed top-4 left-4 z-20 flex flex-wrap items-center gap-2 pointer-events-none">
+      <!-- App Badge -->
+      <div class="pointer-events-auto flex items-center gap-2.5 px-3 py-2 rounded-xl bg-studio-850/90 backdrop-blur-md border border-studio-700/80 shadow-lg">
+        <div class="w-6 h-6 rounded-lg bg-neutral-200 text-studio-950 flex items-center justify-center shrink-0">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="8" height="8" rx="1.5"></rect>
+            <rect x="13" y="3" width="8" height="8" rx="1.5"></rect>
+            <rect x="3" y="13" width="8" height="8" rx="1.5"></rect>
+            <rect x="13" y="13" width="8" height="8" rx="1.5"></rect>
+          </svg>
+        </div>
+        <div class="leading-tight">
+          <h1 class="text-xs font-semibold tracking-wide text-neutral-100">SEAM TESTER</h1>
+          <p id="hudTextureName" class="text-[11px] text-neutral-400 font-mono truncate max-w-[140px] sm:max-w-[200px]">Checkerboard</p>
+        </div>
+      </div>
+
+      <!-- Quick Action Buttons -->
+      <div class="pointer-events-auto flex items-center gap-1.5 p-1 rounded-xl bg-studio-850/90 backdrop-blur-md border border-studio-700/80 shadow-lg">
+        <button id="btnOffset50" title="Snap tile seams to the exact center of the viewport" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-neutral-200 hover:bg-studio-700 active:scale-95 transition">
+          <svg class="w-3.5 h-3.5 text-neutral-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M12 2v4m0 12v4M2 12h4m12 0h4"></path>
+          </svg>
+          <span>Offset 50%</span>
+        </button>
+        <div class="w-px h-4 bg-studio-700"></div>
+        <button id="btnResetView" title="Reset pan and zoom" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-neutral-300 hover:text-white hover:bg-studio-700 active:scale-95 transition">
+          <svg class="w-3.5 h-3.5 text-neutral-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+          <span class="hidden sm:inline">Reset View</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Bottom-Left Status Pill -->
+    <div class="fixed bottom-4 left-4 z-20 hidden sm:flex items-center gap-3 px-3 py-1.5 rounded-lg bg-studio-850/90 backdrop-blur-md border border-studio-700/80 text-[11px] font-mono text-neutral-400 shadow-md pointer-events-none">
+      <span id="hudZoom">25%</span>
+      <span class="text-studio-600">|</span>
+      <span id="hudPan">0, 0</span>
+      <span class="text-studio-600">|</span>
+      <span id="hudRenderer" class="text-emerald-400/90">WebGL</span>
+      <span class="text-studio-600">|</span>
+      <span class="text-neutral-500">Drag to pan • Scroll to zoom • Ctrl+V to paste</span>
+    </div>
+
+    <!-- Sidebar Toggle Button -->
+    <button id="btnTogglePanel" aria-label="Toggle Inspector Panel" class="fixed top-4 right-4 z-30 flex items-center gap-1.5 px-3 py-2 rounded-xl bg-studio-850/90 backdrop-blur-md border border-studio-700/80 text-xs font-medium text-neutral-200 hover:bg-studio-700 shadow-lg transition">
+      <svg class="w-4 h-4 text-neutral-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+        <path d="M15 3v18"></path>
+      </svg>
+      <span class="hidden sm:inline">Inspector</span>
+    </button>
+
+    <!-- Right-Hand Collapsible Studio Inspector Panel -->
+    <aside id="inspectorPanel" class="fixed top-16 right-4 bottom-4 z-20 w-[calc(100vw-2rem)] sm:w-80 max-w-sm rounded-2xl bg-studio-850/95 backdrop-blur-xl border border-studio-700/80 shadow-2xl flex flex-col overflow-hidden transition-all duration-200 origin-top-right">
+      <div class="flex-1 overflow-y-auto studio-scroll p-4 space-y-5">
+
+        <!-- SECTION 1: Texture Source -->
+        <section class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Texture Source</h2>
+            <span class="text-[10px] font-mono text-neutral-500">PNG • JPG • WebP</span>
+          </div>
+
+          <!-- Load & Clear Buttons -->
+          <div class="flex gap-2">
+            <button id="btnFilePicker" class="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-neutral-100 hover:bg-white text-studio-950 font-semibold text-xs transition active:scale-[0.98] shadow-sm">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+              <span>Load Texture</span>
+            </button>
+            <button id="btnClearTexture" title="Unload texture and return to checkerboard" disabled class="px-3 py-2.5 rounded-xl bg-studio-800 hover:bg-studio-700 disabled:opacity-40 disabled:pointer-events-none border border-studio-700 text-neutral-200 font-medium text-xs transition active:scale-[0.98]">
+              Clear
+            </button>
+            <input id="fileInput" type="file" accept="image/*" class="hidden" />
+          </div>
+          <p class="text-[11px] text-neutral-500 text-center">Drop anywhere on window or press <kbd class="px-1.5 py-0.5 rounded bg-studio-800 border border-studio-700 text-neutral-300 font-mono text-[10px]">Ctrl+V</kbd></p>
+
+          <!-- Texture Metadata Card -->
+          <div class="p-2.5 rounded-xl bg-studio-900/80 border border-studio-700/70 space-y-2">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <span class="text-neutral-500 shrink-0">File</span>
+              <span id="infoFilename" class="font-mono text-neutral-200 truncate">None</span>
+            </div>
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-neutral-500">Dimensions</span>
+              <span id="infoDimensions" class="font-mono text-neutral-200">—</span>
+            </div>
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-neutral-500">Aspect Ratio</span>
+              <span id="infoAspect" class="font-mono text-neutral-200">—</span>
+            </div>
+            <!-- Non-Square Warning Badge -->
+            <div id="nonSquareWarning" class="hidden flex items-start gap-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px] leading-snug">
+              <svg class="w-4 h-4 shrink-0 mt-0.5 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path>
+                <line x1="12" y1="9" x2="12" y2="13"></line>
+                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+              </svg>
+              <span>Non-square texture: 90°/270° rotations are stretched to fit the tile grid.</span>
+            </div>
+          </div>
+        </section>
+
+        <hr class="border-studio-700/70" />
+
+        <!-- SECTION 2: Variation & Anti-Tiling -->
+        <section class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Variation &amp; Anti-Tiling</h2>
+            <span id="seedBadge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-studio-800 text-neutral-400 border border-studio-700">Seed #1042</span>
+          </div>
+
+          <!-- Toggle: Random Rotations -->
+          <label class="flex items-center justify-between p-3 rounded-xl bg-studio-800/80 border border-studio-700 hover:border-studio-600 cursor-pointer transition">
+            <div class="pr-3">
+              <div class="text-xs font-semibold text-neutral-100">Random Rotations</div>
+              <div class="text-[11px] text-neutral-400">0° / 90° / 180° / 270° per tile</div>
+            </div>
+            <div class="relative inline-flex items-center shrink-0">
+              <input id="toggleRandomRotate" type="checkbox" class="sr-only peer" />
+              <div class="bg-studio-600 rounded-full peer peer-checked:bg-emerald-500 transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-[18px] after:w-[18px] after:transition-all peer-checked:after:translate-x-[18px]" style="height: 22px; width: 40px;"></div>
+            </div>
+          </label>
+
+          <!-- Toggle: Random Flip -->
+          <label class="flex items-center justify-between px-3 py-2.5 rounded-xl bg-studio-900/60 border border-studio-700/70 hover:border-studio-600 cursor-pointer transition">
+            <div class="pr-3">
+              <div class="text-xs font-medium text-neutral-200">Random Flip (H / V)</div>
+              <div class="text-[11px] text-neutral-500">Mirror tiles horizontally &amp; vertically</div>
+            </div>
+            <div class="relative inline-flex items-center shrink-0">
+              <input id="toggleRandomFlip" type="checkbox" class="sr-only peer" />
+              <div class="bg-studio-600 rounded-full peer peer-checked:bg-emerald-500 transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-[18px] after:w-[18px] after:transition-all peer-checked:after:translate-x-[18px]" style="height: 22px; width: 40px;"></div>
+            </div>
+          </label>
+
+          <!-- Re-roll Seed -->
+          <button id="btnRerollSeed" class="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-studio-800 hover:bg-studio-700 border border-studio-700 text-xs font-medium text-neutral-200 transition active:scale-[0.98]">
+            <svg class="w-3.5 h-3.5 text-neutral-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="2" width="20" height="20" rx="4"></rect>
+              <circle cx="8" cy="8" r="1.2" fill="currentColor"></circle>
+              <circle cx="16" cy="8" r="1.2" fill="currentColor"></circle>
+              <circle cx="12" cy="12" r="1.2" fill="currentColor"></circle>
+              <circle cx="8" cy="16" r="1.2" fill="currentColor"></circle>
+              <circle cx="16" cy="16" r="1.2" fill="currentColor"></circle>
+            </svg>
+            <span>Re-roll Seed</span>
+          </button>
+        </section>
+
+        <hr class="border-studio-700/70" />
+
+        <!-- SECTION 3: Inspection & Rendering -->
+        <section class="space-y-4">
+          <h2 class="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Inspection &amp; Rendering</h2>
+
+          <!-- Screen-Relative Logarithmic Tile Scale Slider -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <label for="sliderScale" class="text-neutral-300 font-medium">Tile Scale</label>
+              <span id="labelScaleValue" class="font-mono text-neutral-300">25% (~4.0 tiles)</span>
+            </div>
+            <input id="sliderScale" type="range" min="0" max="1000" value="505" class="w-full" />
+            <div class="flex justify-between text-[10px] font-mono text-neutral-500">
+              <span>3%</span>
+              <span>25%</span>
+              <span>200%</span>
+            </div>
+          </div>
+
+          <!-- Show Seam Grid Toggle -->
+          <div class="space-y-2.5 p-3 rounded-xl bg-studio-900/60 border border-studio-700/70">
+            <label class="flex items-center justify-between cursor-pointer">
+              <div>
+                <div class="text-xs font-medium text-neutral-200">Show Seam Grid</div>
+                <div class="text-[11px] text-neutral-500">Dashed tile boundary overlay</div>
+              </div>
+              <div class="relative inline-flex items-center shrink-0">
+                <input id="toggleGrid" type="checkbox" class="sr-only peer" />
+                <div class="bg-studio-600 rounded-full peer peer-checked:bg-neutral-200 transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-studio-950 after:rounded-full after:h-[18px] after:w-[18px] after:transition-all peer-checked:after:translate-x-[18px]" style="height: 22px; width: 40px;"></div>
+              </div>
+            </label>
+
+            <!-- Grid Options -->
+            <div id="gridOptions" class="pt-2 border-t border-studio-700/60 space-y-2.5 hidden">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] text-neutral-400">Grid Color</span>
+                <div class="flex items-center gap-1.5">
+                  <button data-grid-color="light" title="White" class="grid-color-btn w-5 h-5 rounded-full bg-white border-2 border-emerald-400 transition"></button>
+                  <button data-grid-color="dark" title="Black" class="grid-color-btn w-5 h-5 rounded-full bg-black border-2 border-studio-600 transition"></button>
+                  <button data-grid-color="cyan" title="Cyan" class="grid-color-btn w-5 h-5 rounded-full bg-cyan-400 border-2 border-studio-600 transition"></button>
+                  <button data-grid-color="magenta" title="Magenta" class="grid-color-btn w-5 h-5 rounded-full bg-fuchsia-500 border-2 border-studio-600 transition"></button>
+                </div>
+              </div>
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-neutral-400">Opacity</span>
+                  <span id="labelGridOpacity" class="font-mono text-neutral-300">55%</span>
+                </div>
+                <input id="sliderGridOpacity" type="range" min="10" max="100" value="55" class="w-full" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Filtering Mode: Smooth vs Pixelated -->
+          <div class="space-y-1.5">
+            <span class="text-xs text-neutral-300 font-medium">Texture Filtering</span>
+            <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-studio-900 border border-studio-700/80">
+              <button id="btnFilterSmooth" class="py-1.5 px-2 rounded-lg text-xs font-medium bg-studio-700 text-white transition">
+                Smooth (Linear)
+              </button>
+              <button id="btnFilterPixel" class="py-1.5 px-2 rounded-lg text-xs font-medium text-neutral-400 hover:text-neutral-200 transition">
+                Pixelated (Nearest)
+              </button>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </aside>
+
+    <!-- Full-Window Drag-and-Drop Overlay -->
+    <div id="dropOverlay" class="fixed inset-0 z-50 bg-studio-950/80 backdrop-blur-sm hidden items-center justify-center p-6 pointer-events-none">
+      <div class="w-full max-w-md p-8 rounded-3xl border-2 border-dashed border-neutral-300 bg-studio-850/90 text-center space-y-3 shadow-2xl">
+        <div class="w-14 h-14 mx-auto rounded-2xl bg-neutral-200 text-studio-950 flex items-center justify-center">
+          <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+        </div>
+        <h3 class="text-lg font-semibold text-white">Drop Texture Image</h3>
+        <p class="text-xs text-neutral-400">Release to load into the seamlessness tester</p>
+      </div>
+    </div>
+
+    <!-- Non-intrusive Toast Notification -->
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-neutral-100 text-studio-950 text-xs font-semibold shadow-xl opacity-0 pointer-events-none transition-all duration-200 translate-y-2">
+      Texture loaded
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Tiled Texture Seamlessness Tester
+     * WebGL full-screen quad fragment shader renderer (zero sub-pixel gaps)
+     * with screen-relative logarithmic scaling and 2D Canvas overlay for seam grid.
+     */
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. CONSTANTS & STATE
+      // =========================================================================
+      const MIN_SCALE = 0.03; // 3% of min(viewportWidth, viewportHeight)
+      const MAX_SCALE = 2.00; // 200% of min(viewportWidth, viewportHeight)
+      const DEFAULT_SCALE = 0.25; // 25% of min viewport dimension
+
+      const state = {
+        image: null,           // Loaded HTMLImageElement (null = checkerboard default)
+        imageName: 'Checkerboard',
+        imgWidth: 1,
+        imgHeight: 1,
+
+        // Viewport transform (CSS pixel coordinates)
+        panX: 0,
+        panY: 0,
+        scale: DEFAULT_SCALE,  // Fraction of min(viewW, viewH)
+
+        // Variation controls
+        randomRotate: false,
+        randomFlip: false,
+        seed: 1042,
+
+        // Inspection & rendering
+        showGrid: false,
+        gridColor: 'light',
+        gridOpacity: 0.55,
+        pixelated: false,
+
+        // Interaction tracking
+        isDragging: false,
+        lastPointerX: 0,
+        lastPointerY: 0,
+        pinchDist: 0,
+        panelOpen: true,
+        useWebGL: false,
+      };
+
+      const GRID_COLORS = {
+        light: '255, 255, 255',
+        dark: '0, 0, 0',
+        cyan: '34, 211, 238',
+        magenta: '217, 70, 239',
+      };
+
+      // =========================================================================
+      // 2. DOM REFERENCES
+      // =========================================================================
+      const viewport = document.getElementById('viewport');
+      const glCanvas = document.getElementById('glCanvas');
+      const overlayCanvas = document.getElementById('overlayCanvas');
+      const overlayCtx = overlayCanvas.getContext('2d');
+
+      const emptyHint = document.getElementById('emptyHint');
+      const btnEmptyLoad = document.getElementById('btnEmptyLoad');
+
+      const hudTextureName = document.getElementById('hudTextureName');
+      const hudZoom = document.getElementById('hudZoom');
+      const hudPan = document.getElementById('hudPan');
+      const hudRenderer = document.getElementById('hudRenderer');
+
+      const btnOffset50 = document.getElementById('btnOffset50');
+      const btnResetView = document.getElementById('btnResetView');
+      const btnTogglePanel = document.getElementById('btnTogglePanel');
+      const inspectorPanel = document.getElementById('inspectorPanel');
+
+      const btnFilePicker = document.getElementById('btnFilePicker');
+      const btnClearTexture = document.getElementById('btnClearTexture');
+      const fileInput = document.getElementById('fileInput');
+
+      const infoFilename = document.getElementById('infoFilename');
+      const infoDimensions = document.getElementById('infoDimensions');
+      const infoAspect = document.getElementById('infoAspect');
+      const nonSquareWarning = document.getElementById('nonSquareWarning');
+
+      const toggleRandomRotate = document.getElementById('toggleRandomRotate');
+      const toggleRandomFlip = document.getElementById('toggleRandomFlip');
+      const btnRerollSeed = document.getElementById('btnRerollSeed');
+      const seedBadge = document.getElementById('seedBadge');
+
+      const sliderScale = document.getElementById('sliderScale');
+      const labelScaleValue = document.getElementById('labelScaleValue');
+      const toggleGrid = document.getElementById('toggleGrid');
+      const gridOptions = document.getElementById('gridOptions');
+      const gridColorBtns = document.querySelectorAll('.grid-color-btn');
+      const sliderGridOpacity = document.getElementById('sliderGridOpacity');
+      const labelGridOpacity = document.getElementById('labelGridOpacity');
+
+      const btnFilterSmooth = document.getElementById('btnFilterSmooth');
+      const btnFilterPixel = document.getElementById('btnFilterPixel');
+
+      const dropOverlay = document.getElementById('dropOverlay');
+      const toastEl = document.getElementById('toast');
+
+      let toastTimer = null;
+      let renderScheduled = false;
+
+      // =========================================================================
+      // 3. WEBGL SHADER ENGINE (GAP-FREE SINGLE-PASS RENDERER)
+      // =========================================================================
+      let gl = null;
+      let glProgram = null;
+      let glTexture = null;
+      let glUniforms = {};
+
+      const VERTEX_SHADER_SRC = `
+        attribute vec2 a_pos;
+        void main() {
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+
+      const FRAGMENT_SHADER_SRC = `
+        precision highp float;
+
+        uniform vec2 u_resolution;   // Physical pixel resolution (width, height)
+        uniform vec2 u_pan;          // Pan offset in physical pixels
+        uniform vec2 u_tileSize;     // Tile size (width, height) in physical pixels
+        uniform float u_dpr;         // Device pixel ratio
+        uniform float u_hasTexture;  // 1.0 if image loaded, 0.0 for checkerboard
+        uniform float u_randomRotate;// 1.0 if enabled
+        uniform float u_randomFlip;  // 1.0 if enabled
+        uniform float u_seed;        // Deterministic seed
+        uniform sampler2D u_texture;
+
+        // High-precision deterministic spatial hash (WebGL1-safe, no bit ops)
+        vec3 hash23(vec2 p, float seed) {
+          vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973) + seed * 0.01731);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.xxy + p3.yzz) * p3.zyx);
+        }
+
+        void main() {
+          // Convert WebGL bottom-left gl_FragCoord to top-left physical pixel coordinates
+          vec2 screenPos = vec2(gl_FragCoord.x, u_resolution.y - gl_FragCoord.y);
+
+          if (u_hasTexture < 0.5) {
+            // Default neutral gray-white checkerboard (24 CSS px squares)
+            float checkSize = 24.0 * u_dpr;
+            vec2 cell = floor((screenPos - u_pan) / checkSize);
+            float parity = mod(cell.x + cell.y, 2.0);
+            vec3 col = mix(vec3(0.86), vec3(0.95), parity);
+            gl_FragColor = vec4(col, 1.0);
+            return;
+          }
+
+          vec2 worldPos = screenPos - u_pan;
+          vec2 tileCoord = floor(worldPos / u_tileSize);
+          vec2 uv = fract(worldPos / u_tileSize);
+
+          if (u_randomRotate > 0.5 || u_randomFlip > 0.5) {
+            vec3 h = hash23(tileCoord, u_seed);
+
+            if (u_randomRotate > 0.5) {
+              float rot = floor(h.x * 4.0);
+              if (rot < 0.5) {
+                // 0 deg
+              } else if (rot < 1.5) {
+                // 90 deg
+                uv = vec2(1.0 - uv.y, uv.x);
+              } else if (rot < 2.5) {
+                // 180 deg
+                uv = vec2(1.0 - uv.x, 1.0 - uv.y);
+              } else {
+                // 270 deg
+                uv = vec2(uv.y, 1.0 - uv.x);
+              }
+            }
+
+            if (u_randomFlip > 0.5) {
+              if (h.y > 0.5) uv.x = 1.0 - uv.x;
+              if (h.z > 0.5) uv.y = 1.0 - uv.y;
+            }
+          }
+
+          gl_FragColor = texture2D(u_texture, uv);
+        }
+      `;
+
+      function compileShader(context, type, source) {
+        const shader = context.createShader(type);
+        context.shaderSource(shader, source);
+        context.compileShader(shader);
+        if (!context.getShaderParameter(shader, context.COMPILE_STATUS)) {
+          console.error('Shader compile error:', context.getShaderInfoLog(shader));
+          context.deleteShader(shader);
+          return null;
+        }
+        return shader;
+      }
+
+      function initWebGL() {
+        try {
+          gl = glCanvas.getContext('webgl', {
+            alpha: false,
+            antialias: false,
+            depth: false,
+            stencil: false,
+            preserveDrawingBuffer: false,
+          }) || glCanvas.getContext('experimental-webgl');
+
+          if (!gl) return false;
+
+          const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER_SRC);
+          const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SRC);
+          if (!vs || !fs) return false;
+
+          glProgram = gl.createProgram();
+          gl.attachShader(glProgram, vs);
+          gl.attachShader(glProgram, fs);
+          gl.linkProgram(glProgram);
+
+          if (!gl.getProgramParameter(glProgram, gl.LINK_STATUS)) {
+            console.error('Program link error:', gl.getProgramInfoLog(glProgram));
+            return false;
+          }
+
+          gl.useProgram(glProgram);
+
+          // Full-screen quad
+          const buffer = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+          gl.bufferData(
+            gl.ARRAY_BUFFER,
+            new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+            gl.STATIC_DRAW
+          );
+
+          const posLoc = gl.getAttribLocation(glProgram, 'a_pos');
+          gl.enableVertexAttribArray(posLoc);
+          gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+          glUniforms = {
+            resolution: gl.getUniformLocation(glProgram, 'u_resolution'),
+            pan: gl.getUniformLocation(glProgram, 'u_pan'),
+            tileSize: gl.getUniformLocation(glProgram, 'u_tileSize'),
+            dpr: gl.getUniformLocation(glProgram, 'u_dpr'),
+            hasTexture: gl.getUniformLocation(glProgram, 'u_hasTexture'),
+            randomRotate: gl.getUniformLocation(glProgram, 'u_randomRotate'),
+            randomFlip: gl.getUniformLocation(glProgram, 'u_randomFlip'),
+            seed: gl.getUniformLocation(glProgram, 'u_seed'),
+            texture: gl.getUniformLocation(glProgram, 'u_texture'),
+          };
+
+          // Create reusable texture object
+          glTexture = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, glTexture);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+          // 1x1 dummy pixel until an image is loaded
+          gl.texImage2D(
+            gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0,
+            gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([200, 200, 200, 255])
+          );
+
+          return true;
+        } catch (err) {
+          console.warn('WebGL unavailable, falling back to 2D Canvas:', err);
+          return false;
+        }
+      }
+
+      function uploadTextureToWebGL(img) {
+        if (!gl || !glTexture) return;
+        gl.bindTexture(gl.TEXTURE_2D, glTexture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        updateWebGLFilter();
+      }
+
+      function updateWebGLFilter() {
+        if (!gl || !glTexture) return;
+        const filter = state.pixelated ? gl.NEAREST : gl.LINEAR;
+        gl.bindTexture(gl.TEXTURE_2D, glTexture);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+      }
+
+      // =========================================================================
+      // 4. SCREEN-RELATIVE TILE SIZE & LOGARITHMIC SCALE MATH
+      // =========================================================================
+      function getViewportSize() {
+        const rect = viewport.getBoundingClientRect();
+        return { w: Math.max(1, rect.width), h: Math.max(1, rect.height) };
+      }
+
+      /**
+       * Computes tile width and height in CSS pixels based on screen size,
+       * preserving the natural aspect ratio of the loaded image.
+       */
+      function getTileDimensionsCSS() {
+        const { w, h } = getViewportSize();
+        const minDim = Math.min(w, h);
+        const baseSize = Math.max(4, minDim * state.scale);
+
+        if (!state.image) {
+          return { tileW: baseSize, tileH: baseSize };
+        }
+
+        const maxImgDim = Math.max(state.imgWidth, state.imgHeight);
+        return {
+          tileW: Math.max(2, baseSize * (state.imgWidth / maxImgDim)),
+          tileH: Math.max(2, baseSize * (state.imgHeight / maxImgDim)),
+        };
+      }
+
+      function scaleToSlider(scale) {
+        const clamped = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+        const t = Math.log(clamped / MIN_SCALE) / Math.log(MAX_SCALE / MIN_SCALE);
+        return Math.round(t * 1000);
+      }
+
+      function sliderToScale(val) {
+        const t = Math.min(1, Math.max(0, val / 1000));
+        return MIN_SCALE * Math.pow(MAX_SCALE / MIN_SCALE, t);
+      }
+
+      function updateScaleUI() {
+        sliderScale.value = scaleToSlider(state.scale);
+        const pct = state.scale < 0.1
+          ? (state.scale * 100).toFixed(1)
+          : Math.round(state.scale * 100);
+        const { w } = getViewportSize();
+        const { tileW } = getTileDimensionsCSS();
+        const tilesAcross = (w / tileW).toFixed(1);
+
+        labelScaleValue.textContent = `${pct}% (~${tilesAcross} tiles)`;
+        hudZoom.textContent = `${pct}%`;
+      }
+
+      // =========================================================================
+      // 5. TEXTURE LOADING, CLEARING & METADATA
+      // =========================================================================
+      function gcd(a, b) {
+        return b === 0 ? a : gcd(b, a % b);
+      }
+
+      function setTexture(img, name) {
+        state.image = img;
+        state.imageName = name || 'Custom Texture';
+        state.imgWidth = img.naturalWidth || img.width;
+        state.imgHeight = img.naturalHeight || img.height;
+
+        if (state.useWebGL) {
+          uploadTextureToWebGL(img);
+        }
+
+        emptyHint.classList.add('hidden');
+        btnClearTexture.disabled = false;
+
+        hudTextureName.textContent = state.imageName;
+        infoFilename.textContent = state.imageName;
+        infoDimensions.textContent = `${state.imgWidth} × ${state.imgHeight} px`;
+
+        const divisor = gcd(state.imgWidth, state.imgHeight);
+        const arW = state.imgWidth / divisor;
+        const arH = state.imgHeight / divisor;
+        const isSquare = state.imgWidth === state.imgHeight;
+        infoAspect.textContent = isSquare
+          ? '1:1 (Square)'
+          : `${arW}:${arH} (${(state.imgWidth / state.imgHeight).toFixed(2)})`;
+
+        updateNonSquareWarning();
+        updateScaleUI();
+        scheduleRender();
+      }
+
+      function clearTexture() {
+        state.image = null;
+        state.imageName = 'Checkerboard';
+        state.imgWidth = 1;
+        state.imgHeight = 1;
+
+        emptyHint.classList.remove('hidden');
+        btnClearTexture.disabled = true;
+
+        hudTextureName.textContent = 'Checkerboard';
+        infoFilename.textContent = 'None';
+        infoDimensions.textContent = '—';
+        infoAspect.textContent = '—';
+        nonSquareWarning.classList.add('hidden');
+
+        updateScaleUI();
+        scheduleRender();
+        showToast('Texture cleared');
+      }
+
+      function updateNonSquareWarning() {
+        const isNonSquare = state.image && state.imgWidth !== state.imgHeight;
+        if (isNonSquare && state.randomRotate) {
+          nonSquareWarning.classList.remove('hidden');
+        } else {
+          nonSquareWarning.classList.add('hidden');
+        }
+      }
+
+      function loadFile(file) {
+        if (!file || !file.type.startsWith('image/')) {
+          showToast('Please provide a valid image file (PNG, JPG, WebP).');
+          return;
+        }
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          setTexture(img, file.name || 'Pasted Image');
+          URL.revokeObjectURL(url);
+          showToast(`Loaded: ${file.name || 'Pasted Image'}`);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          showToast('Failed to decode image.');
+        };
+        img.src = url;
+      }
+
+      function showToast(message) {
+        toastEl.textContent = message;
+        toastEl.classList.remove('opacity-0', 'translate-y-2');
+        toastEl.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.add('opacity-0', 'translate-y-2');
+          toastEl.classList.remove('opacity-100', 'translate-y-0');
+        }, 2200);
+      }
+
+      // =========================================================================
+      // 6. FALLBACK 2D RENDERER (INTEGER PHYSICAL-PIXEL SNAPPING)
+      // =========================================================================
+      function hashTileJS(tx, ty, seed) {
+        let h = (tx * 374761393) ^ (ty * 668265263) ^ (seed * 1442695041);
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        return (h ^ (h >>> 16)) >>> 0;
+      }
+
+      function renderFallback2D(physW, physH, dpr, tileWCSS, tileHCSS) {
+        const ctx = overlayCtx;
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+        if (!state.image) {
+          const checkPx = Math.max(8, Math.round(24 * dpr));
+          const panXPx = state.panX * dpr;
+          const panYPx = state.panY * dpr;
+          const startX = Math.floor(-panXPx / checkPx) - 1;
+          const endX = Math.ceil((physW - panXPx) / checkPx) + 1;
+          const startY = Math.floor(-panYPx / checkPx) - 1;
+          const endY = Math.ceil((physH - panYPx) / checkPx) + 1;
+
+          for (let cy = startY; cy <= endY; cy++) {
+            const y0 = Math.round(cy * checkPx + panYPx);
+            const y1 = Math.round((cy + 1) * checkPx + panYPx);
+            for (let cx = startX; cx <= endX; cx++) {
+              const x0 = Math.round(cx * checkPx + panXPx);
+              const x1 = Math.round((cx + 1) * checkPx + panXPx);
+              ctx.fillStyle = ((cx + cy) & 1) === 0 ? '#dbdbdb' : '#f2f2f2';
+              ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+            }
+          }
+          ctx.restore();
+          return;
+        }
+
+        ctx.imageSmoothingEnabled = !state.pixelated;
+        if (!state.pixelated) ctx.imageSmoothingQuality = 'high';
+
+        const tileW = tileWCSS * dpr;
+        const tileH = tileHCSS * dpr;
+        const panXPx = state.panX * dpr;
+        const panYPx = state.panY * dpr;
+
+        const startTX = Math.floor(-panXPx / tileW) - 1;
+        const endTX = Math.ceil((physW - panXPx) / tileW) + 1;
+        const startTY = Math.floor(-panYPx / tileH) - 1;
+        const endTY = Math.ceil((physH - panYPx) / tileH) + 1;
+
+        for (let ty = startTY; ty <= endTY; ty++) {
+          const y0 = Math.round(ty * tileH + panYPx);
+          const y1 = Math.round((ty + 1) * tileH + panYPx);
+          const dh = y1 - y0;
+          if (dh <= 0) continue;
+
+          for (let tx = startTX; tx <= endTX; tx++) {
+            const x0 = Math.round(tx * tileW + panXPx);
+            const x1 = Math.round((tx + 1) * tileW + panXPx);
+            const dw = x1 - x0;
+            if (dw <= 0) continue;
+
+            if (!state.randomRotate && !state.randomFlip) {
+              ctx.drawImage(state.image, x0, y0, dw, dh);
+            } else {
+              const h = hashTileJS(tx, ty, state.seed);
+              const rot = state.randomRotate ? (h & 3) : 0;
+              const fx = state.randomFlip && ((h >>> 2) & 1) ? -1 : 1;
+              const fy = state.randomFlip && ((h >>> 3) & 1) ? -1 : 1;
+
+              ctx.save();
+              ctx.translate(x0 + dw * 0.5, y0 + dh * 0.5);
+              if (rot) ctx.rotate(rot * Math.PI * 0.5);
+              if (fx !== 1 || fy !== 1) ctx.scale(fx, fy);
+              const rw = (rot % 2 === 1) ? dh : dw;
+              const rh = (rot % 2 === 1) ? dw : dh;
+              ctx.drawImage(state.image, -rw * 0.5, -rh * 0.5, rw, rh);
+              ctx.restore();
+            }
+          }
+        }
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 7. MAIN RENDER LOOP & SEAM GRID OVERLAY
+      // =========================================================================
+      function resizeCanvases() {
+        const dpr = window.devicePixelRatio || 1;
+        const { w, h } = getViewportSize();
+        const physW = Math.max(1, Math.floor(w * dpr));
+        const physH = Math.max(1, Math.floor(h * dpr));
+
+        glCanvas.width = physW;
+        glCanvas.height = physH;
+        overlayCanvas.width = physW;
+        overlayCanvas.height = physH;
+
+        if (state.useWebGL && gl) {
+          gl.viewport(0, 0, physW, physH);
+        }
+
+        updateScaleUI();
+        scheduleRender();
+      }
+
+      function scheduleRender() {
+        if (!renderScheduled) {
+          renderScheduled = true;
+          requestAnimationFrame(render);
+        }
+      }
+
+      function render() {
+        renderScheduled = false;
+
+        const dpr = window.devicePixelRatio || 1;
+        const { w: viewW, h: viewH } = getViewportSize();
+        const physW = glCanvas.width;
+        const physH = glCanvas.height;
+        const { tileW, tileH } = getTileDimensionsCSS();
+
+        // 1. Render tiled texture (or checkerboard)
+        if (state.useWebGL && gl) {
+          gl.useProgram(glProgram);
+          gl.uniform2f(glUniforms.resolution, physW, physH);
+          gl.uniform2f(glUniforms.pan, state.panX * dpr, state.panY * dpr);
+          gl.uniform2f(glUniforms.tileSize, tileW * dpr, tileH * dpr);
+          gl.uniform1f(glUniforms.dpr, dpr);
+          gl.uniform1f(glUniforms.hasTexture, state.image ? 1.0 : 0.0);
+          gl.uniform1f(glUniforms.randomRotate, state.randomRotate ? 1.0 : 0.0);
+          gl.uniform1f(glUniforms.randomFlip, state.randomFlip ? 1.0 : 0.0);
+          gl.uniform1f(glUniforms.seed, state.seed);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, glTexture);
+          gl.uniform1i(glUniforms.texture, 0);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+          // Clear 2D overlay canvas before drawing optional seam grid
+          overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          overlayCtx.clearRect(0, 0, viewW, viewH);
+        } else {
+          renderFallback2D(physW, physH, dpr, tileW, tileH);
+          overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        // 2. Draw crisp dashed Seam Grid on 2D overlay (only when enabled & texture loaded)
+        if (state.showGrid && state.image) {
+          const startTX = Math.floor(-state.panX / tileW) - 1;
+          const endTX = Math.ceil((viewW - state.panX) / tileW) + 1;
+          const startTY = Math.floor(-state.panY / tileH) - 1;
+          const endTY = Math.ceil((viewH - state.panY) / tileH) + 1;
+
+          overlayCtx.save();
+          const rgb = GRID_COLORS[state.gridColor] || GRID_COLORS.light;
+          overlayCtx.strokeStyle = `rgba(${rgb}, ${state.gridOpacity})`;
+          overlayCtx.lineWidth = 1;
+          overlayCtx.setLineDash([5, 5]);
+
+          overlayCtx.beginPath();
+          for (let tx = startTX; tx <= endTX; tx++) {
+            const x = Math.round(tx * tileW + state.panX) + 0.5;
+            if (x >= -1 && x <= viewW + 1) {
+              overlayCtx.moveTo(x, 0);
+              overlayCtx.lineTo(x, viewH);
+            }
+          }
+          for (let ty = startTY; ty <= endTY; ty++) {
+            const y = Math.round(ty * tileH + state.panY) + 0.5;
+            if (y >= -1 && y <= viewH + 1) {
+              overlayCtx.moveTo(0, y);
+              overlayCtx.lineTo(viewW, y);
+            }
+          }
+          overlayCtx.stroke();
+          overlayCtx.restore();
+        }
+
+        // Update HUD coordinates
+        hudPan.textContent = `${Math.round(state.panX)}, ${Math.round(state.panY)}`;
+      }
+
+      // =========================================================================
+      // 8. VIEWPORT ACTIONS (ZOOM, OFFSET 50%, RESET)
+      // =========================================================================
+      function zoomAt(newScale, cx, cy) {
+        const clamped = Math.min(MAX_SCALE, Math.max(MIN_SCALE, newScale));
+        if (Math.abs(clamped - state.scale) < 1e-6) return;
+
+        const ratio = clamped / state.scale;
+        state.panX = cx - (cx - state.panX) * ratio;
+        state.panY = cy - (cy - state.panY) * ratio;
+        state.scale = clamped;
+
+        updateScaleUI();
+        scheduleRender();
+      }
+
+      function offset50Percent() {
+        const { w, h } = getViewportSize();
+        state.panX = w * 0.5;
+        state.panY = h * 0.5;
+        scheduleRender();
+        showToast('Seams centered (Offset 50%)');
+      }
+
+      function resetView() {
+        state.panX = 0;
+        state.panY = 0;
+        state.scale = DEFAULT_SCALE;
+        updateScaleUI();
+        scheduleRender();
+        showToast('View reset');
+      }
+
+      // =========================================================================
+      // 9. EVENT LISTENERS
+      // =========================================================================
+      // Mouse Panning
+      viewport.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || e.target.closest('aside, button, label, input, #emptyHint')) return;
+        state.isDragging = true;
+        state.lastPointerX = e.clientX;
+        state.lastPointerY = e.clientY;
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!state.isDragging) return;
+        const dx = e.clientX - state.lastPointerX;
+        const dy = e.clientY - state.lastPointerY;
+        state.lastPointerX = e.clientX;
+        state.lastPointerY = e.clientY;
+        state.panX += dx;
+        state.panY += dy;
+        scheduleRender();
+      });
+
+      window.addEventListener('mouseup', () => {
+        state.isDragging = false;
+      });
+
+      // Mouse Wheel / Trackpad Zoom toward cursor
+      viewport.addEventListener('wheel', (e) => {
+        if (e.target.closest('aside')) return;
+        e.preventDefault();
+        const rect = viewport.getBoundingClientRect();
+        const cx = e.clientX - rect.left;
+        const cy = e.clientY - rect.top;
+        // Smooth exponential zoom factor
+        const zoomFactor = Math.exp(-e.deltaY * 0.0015);
+        zoomAt(state.scale * zoomFactor, cx, cy);
+      }, { passive: false });
+
+      // Touch Panning & Pinch-to-Zoom
+      viewport.addEventListener('touchstart', (e) => {
+        if (e.target.closest('aside, button, label, input, #emptyHint')) return;
+        if (e.touches.length === 1) {
+          state.isDragging = true;
+          state.lastPointerX = e.touches[0].clientX;
+          state.lastPointerY = e.touches[0].clientY;
+        } else if (e.touches.length === 2) {
+          state.isDragging = false;
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          state.pinchDist = Math.hypot(dx, dy);
+        }
+      }, { passive: true });
+
+      viewport.addEventListener('touchmove', (e) => {
+        if (e.target.closest('aside')) return;
+        e.preventDefault();
+        if (e.touches.length === 1 && state.isDragging) {
+          const dx = e.touches[0].clientX - state.lastPointerX;
+          const dy = e.touches[0].clientY - state.lastPointerY;
+          state.lastPointerX = e.touches[0].clientX;
+          state.lastPointerY = e.touches[0].clientY;
+          state.panX += dx;
+          state.panY += dy;
+          scheduleRender();
+        } else if (e.touches.length === 2) {
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          const dist = Math.hypot(dx, dy);
+          if (state.pinchDist > 0) {
+            const rect = viewport.getBoundingClientRect();
+            const cx = (e.touches[0].clientX + e.touches[1].clientX) * 0.5 - rect.left;
+            const cy = (e.touches[0].clientY + e.touches[1].clientY) * 0.5 - rect.top;
+            zoomAt(state.scale * (dist / state.pinchDist), cx, cy);
+          }
+          state.pinchDist = dist;
+        }
+      }, { passive: false });
+
+      viewport.addEventListener('touchend', () => {
+        state.isDragging = false;
+        state.pinchDist = 0;
+      });
+
+      // Buttons & Inputs
+      btnOffset50.addEventListener('click', offset50Percent);
+      btnResetView.addEventListener('click', resetView);
+
+      btnTogglePanel.addEventListener('click', () => {
+        state.panelOpen = !state.panelOpen;
+        inspectorPanel.classList.toggle('opacity-0', !state.panelOpen);
+        inspectorPanel.classList.toggle('scale-95', !state.panelOpen);
+        inspectorPanel.classList.toggle('pointer-events-none', !state.panelOpen);
+      });
+
+      btnFilePicker.addEventListener('click', () => fileInput.click());
+      btnEmptyLoad.addEventListener('click', () => fileInput.click());
+      btnClearTexture.addEventListener('click', clearTexture);
+
+      fileInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) {
+          loadFile(e.target.files[0]);
+          fileInput.value = '';
+        }
+      });
+
+      // Random Rotation & Flip
+      toggleRandomRotate.addEventListener('change', (e) => {
+        state.randomRotate = e.target.checked;
+        updateNonSquareWarning();
+        scheduleRender();
+      });
+
+      toggleRandomFlip.addEventListener('change', (e) => {
+        state.randomFlip = e.target.checked;
+        scheduleRender();
+      });
+
+      btnRerollSeed.addEventListener('click', () => {
+        state.seed = Math.floor(Math.random() * 90000) + 1000;
+        seedBadge.textContent = `Seed #${state.seed}`;
+        if (!state.randomRotate && !state.randomFlip) {
+          state.randomRotate = true;
+          toggleRandomRotate.checked = true;
+          updateNonSquareWarning();
+        }
+        scheduleRender();
+      });
+
+      // Logarithmic Scale Slider
+      sliderScale.addEventListener('input', (e) => {
+        const { w, h } = getViewportSize();
+        const newScale = sliderToScale(Number(e.target.value));
+        zoomAt(newScale, w * 0.5, h * 0.5);
+      });
+
+      // Seam Grid Controls
+      toggleGrid.addEventListener('change', (e) => {
+        state.showGrid = e.target.checked;
+        gridOptions.classList.toggle('hidden', !state.showGrid);
+        scheduleRender();
+      });
+
+      gridColorBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.gridColor = btn.dataset.gridColor;
+          gridColorBtns.forEach(b => {
+            b.classList.toggle('border-emerald-400', b === btn);
+            b.classList.toggle('border-studio-600', b !== btn);
+          });
+          scheduleRender();
+        });
+      });
+
+      sliderGridOpacity.addEventListener('input', (e) => {
+        const val = Number(e.target.value);
+        state.gridOpacity = val / 100;
+        labelGridOpacity.textContent = `${val}%`;
+        scheduleRender();
+      });
+
+      // Filtering Mode
+      function setFiltering(pixelated) {
+        state.pixelated = pixelated;
+        if (state.useWebGL) updateWebGLFilter();
+
+        btnFilterPixel.classList.toggle('bg-studio-700', pixelated);
+        btnFilterPixel.classList.toggle('text-white', pixelated);
+        btnFilterPixel.classList.toggle('text-neutral-400', !pixelated);
+
+        btnFilterSmooth.classList.toggle('bg-studio-700', !pixelated);
+        btnFilterSmooth.classList.toggle('text-white', !pixelated);
+        btnFilterSmooth.classList.toggle('text-neutral-400', pixelated);
+
+        scheduleRender();
+      }
+
+      btnFilterSmooth.addEventListener('click', () => setFiltering(false));
+      btnFilterPixel.addEventListener('click', () => setFiltering(true));
+
+      // Window Drag & Drop
+      let dragCounter = 0;
+      window.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        dragCounter++;
+        dropOverlay.classList.remove('hidden');
+        dropOverlay.classList.add('flex');
+      });
+
+      window.addEventListener('dragover', (e) => e.preventDefault());
+
+      window.addEventListener('dragleave', (e) => {
+        e.preventDefault();
+        dragCounter--;
+        if (dragCounter <= 0) {
+          dragCounter = 0;
+          dropOverlay.classList.add('hidden');
+          dropOverlay.classList.remove('flex');
+        }
+      });
+
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dragCounter = 0;
+        dropOverlay.classList.add('hidden');
+        dropOverlay.classList.remove('flex');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+          loadFile(e.dataTransfer.files[0]);
+        }
+      });
+
+      // Clipboard Paste (Ctrl+V / Cmd+V)
+      window.addEventListener('paste', (e) => {
+        const items = e.clipboardData && e.clipboardData.items;
+        if (!items) return;
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].type.startsWith('image/')) {
+            const file = items[i].getAsFile();
+            if (file) {
+              loadFile(file);
+              return;
+            }
+          }
+        }
+      });
+
+      window.addEventListener('resize', resizeCanvases);
+
+      // =========================================================================
+      // 10. INITIALIZATION
+      // =========================================================================
+      window.onload = function () {
+        if (window.innerWidth < 640) {
+          state.panelOpen = false;
+          inspectorPanel.classList.add('opacity-0', 'scale-95', 'pointer-events-none');
+        }
+
+        state.useWebGL = initWebGL();
+        hudRenderer.textContent = state.useWebGL ? 'WebGL' : 'Canvas 2D';
+        if (!state.useWebGL) {
+          hudRenderer.classList.replace('text-emerald-400/90', 'text-amber-400/90');
+        }
+
+        resizeCanvases();
+      };
+    })();
+  </script>
+</body>
+</html>
